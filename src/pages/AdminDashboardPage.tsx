@@ -16,7 +16,7 @@ import {
 import { AdminDashboard, SessionInfo } from "../types";
 
 type TemplateMode = "daily_pass" | "weekly_pass" | "monthly_pass" | "token_pack";
-type CdkStatusFilter = "all" | "unused" | "used" | "expired";
+type CdkStatusFilter = "all" | "unused" | "used" | "expired" | "disabled";
 
 type TemplateFormState = {
   templateType: TemplateMode;
@@ -118,6 +118,19 @@ export function AdminDashboardPage() {
       await postJson("/api/admin/logout", {});
     } finally {
       navigate("/muyu/login");
+    }
+  }
+
+  async function onToggleCdkEnabled(cdkId: string, nextEnabled: boolean, cdkCode: string) {
+    setError(null);
+    setNotice(null);
+
+    try {
+      await postJson(`/api/admin/cdks/${encodeURIComponent(cdkId)}/enabled`, { enabled: nextEnabled });
+      setNotice(`${cdkCode} 已${nextEnabled ? "启用" : "停用"}`);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : `CDK ${nextEnabled ? "启用" : "停用"}失败`);
     }
   }
 
@@ -259,9 +272,10 @@ export function AdminDashboardPage() {
     (summary, card) => ({
       unused: summary.unused + card.visibleSummary.unused,
       used: summary.used + card.visibleSummary.used,
-      expired: summary.expired + card.visibleSummary.expired
+      expired: summary.expired + card.visibleSummary.expired,
+      disabled: summary.disabled + card.visibleSummary.disabled
     }),
-    { unused: 0, used: 0, expired: 0 }
+    { unused: 0, used: 0, expired: 0, disabled: 0 }
   );
 
   return (
@@ -643,6 +657,7 @@ export function AdminDashboardPage() {
                 <option value="unused">未使用</option>
                 <option value="used">已使用</option>
                 <option value="expired">过期</option>
+                <option value="disabled">已停用</option>
               </select>
             </label>
             <label>
@@ -661,6 +676,7 @@ export function AdminDashboardPage() {
             <span className="soft-tag">未使用 {filteredStatusSummary.unused}</span>
             <span className="soft-tag">已使用 {filteredStatusSummary.used}</span>
             <span className="soft-tag">过期 {filteredStatusSummary.expired}</span>
+            <span className="soft-tag">已停用 {filteredStatusSummary.disabled}</span>
           </div>
 
           <div className="admin-export-strip">
@@ -707,6 +723,7 @@ export function AdminDashboardPage() {
                       <span className="soft-tag">未使用 {visibleSummary.unused}</span>
                       <span className="soft-tag">已使用 {visibleSummary.used}</span>
                       <span className="soft-tag">过期 {visibleSummary.expired}</span>
+                      <span className="soft-tag">已停用 {visibleSummary.disabled}</span>
                     </div>
 
                     <div className="admin-inline-actions admin-template-actions">
@@ -754,6 +771,7 @@ export function AdminDashboardPage() {
                     <span className="soft-tag">模板库存 {formatCompact(totalSummary.unused)}</span>
                     <span className="soft-tag">已激活 {formatCompact(totalSummary.used)}</span>
                     <span className="soft-tag">已失效 {formatCompact(totalSummary.expired)}</span>
+                    <span className="soft-tag">已停用 {formatCompact(totalSummary.disabled)}</span>
                   </div>
 
                   {visibleCdks.length ? (
@@ -801,6 +819,12 @@ export function AdminDashboardPage() {
                                     >
                                       复制Key
                                     </button>
+                                    <button
+                                      className="ghost-button is-inline"
+                                      onClick={() => void onToggleCdkEnabled(cdk.id, cdk.disabled, cdk.code)}
+                                    >
+                                      {cdk.disabled ? "启用CDK" : "停用CDK"}
+                                    </button>
                                   </div>
                                 </td>
                               </tr>
@@ -845,6 +869,12 @@ export function AdminDashboardPage() {
                                 onClick={() => void copyText(cdk.localApiKey)}
                               >
                                 复制Key
+                              </button>
+                              <button
+                                className="ghost-button is-inline"
+                                onClick={() => void onToggleCdkEnabled(cdk.id, cdk.disabled, cdk.code)}
+                              >
+                                {cdk.disabled ? "启用CDK" : "停用CDK"}
                               </button>
                             </div>
                           </article>
@@ -970,11 +1000,14 @@ function summarizeCdkStatuses(cdks: AdminDashboard["templates"][number]["cdks"])
       summary[status] += 1;
       return summary;
     },
-    { unused: 0, used: 0, expired: 0 }
+    { unused: 0, used: 0, expired: 0, disabled: 0 }
   );
 }
 
 function getCdkLifecycleStatus(cdk: AdminDashboard["templates"][number]["cdks"][number]): Exclude<CdkStatusFilter, "all"> {
+  if (cdk.disabled) {
+    return "disabled";
+  }
   if (isExpiredAt(cdk.expiresAt ?? cdk.expires_at)) {
     return "expired";
   }
@@ -984,22 +1017,20 @@ function getCdkLifecycleStatus(cdk: AdminDashboard["templates"][number]["cdks"][
   if (cdk.redeemedAt ?? cdk.redeemed_at) {
     return "used";
   }
-  if (cdk.disabled) {
-    return "used";
-  }
   return "unused";
 }
 
 function getCdkStatusLabel(cdk: AdminDashboard["templates"][number]["cdks"][number]) {
+  if (cdk.disabled) return "已停用";
   if (isExpiredAt(cdk.expiresAt ?? cdk.expires_at)) return "过期";
   if (cdk.rechargeTargetCode ?? cdk.recharge_target_code) return "已续费";
   if (cdk.redeemedAt ?? cdk.redeemed_at) return "已使用";
-  if (cdk.disabled) return "已停用";
   return "未使用";
 }
 
 function getCdkStatusClass(cdk: AdminDashboard["templates"][number]["cdks"][number]) {
   const status = getCdkLifecycleStatus(cdk);
+  if (status === "disabled") return "status-badge is-neutral";
   if (status === "expired") return "status-badge is-danger";
   if (status === "used") return "status-badge is-warning";
   return "status-badge is-success";

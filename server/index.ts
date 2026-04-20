@@ -3577,6 +3577,30 @@ app.post("/api/admin/templates/:id/cdks", requireAdminWriteProtection, (req, res
   res.json({ ok: true, cdks: generated });
 });
 
+app.post("/api/admin/cdks/:id/enabled", requireAdminWriteProtection, (req, res) => {
+  if (typeof req.body?.enabled !== "boolean") {
+    res.status(400).json({ message: "enabled 参数不能为空" });
+    return;
+  }
+
+  const cdk = updateDb((db) => {
+    const current = db.cdks.find((item) => item.id === req.params.id);
+    if (!current) {
+      return null;
+    }
+
+    current.disabled = !req.body.enabled;
+    return serializeCdk(current);
+  });
+
+  if (!cdk) {
+    res.status(404).json({ message: "CDK 不存在" });
+    return;
+  }
+
+  res.json({ ok: true, cdk });
+});
+
 app.post("/api/admin/orders/:id/confirm", requireAdminWriteProtection, (req, res) => {
   try {
     const username = getSessionUsername(req);
